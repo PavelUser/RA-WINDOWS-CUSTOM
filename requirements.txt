@@ -1,0 +1,17 @@
+# Помічник - Desktop Application
+# Зависимости для приложения установки Windows
+
+# GUI
+PyQt5>=5.15.0
+
+# HTTP запросы
+requests>=2.28.0
+
+# Шифрование
+cryptography>=40.0.0
+
+# Работа с Windows
+# pywin32>=305
+
+# Дополнительно (для сборки .exe)
+# pyinstaller>=5.0.0
