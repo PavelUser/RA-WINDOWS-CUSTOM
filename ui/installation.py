@@ -20,6 +20,9 @@ from config import APP_NAME, APP_VERSION
 from core.hwid import generate_hwid
 from core.pc_setup import PCSetup
 from core.installer import Installer
+from ui.i18n import get_language_manager, tr
+from ui.widgets.language_dropdown import LanguageDropdown
+from ui.window_utils import lock_window_to_fullscreen
 
 
 class InstallationWorker(QThread):
@@ -60,15 +63,15 @@ class InstallationWorker(QThread):
             }
 
             # === ШАГ 1: Генерация HWID ===
-            self.progress_updated.emit("Генерація ідентифікатора системи...", 5)
-            self.step_completed.emit("Генерація HWID")
+            self.progress_updated.emit(tr("worker.gen_id"), 5)
+            self.step_completed.emit("install.step.hwid")
 
             hwid = generate_hwid()
             results["hwid"] = hwid
 
             # === ШАГ 2: Генерация имени ПК и пароля ===
-            self.progress_updated.emit("Налаштування системи...", 15)
-            self.step_completed.emit("Налаштування ПК")
+            self.progress_updated.emit(tr("worker.setup"), 15)
+            self.step_completed.emit("install.step.pc")
 
             pc_setup = PCSetup(hwid)
             setup_data = pc_setup.generate_all()
@@ -78,14 +81,14 @@ class InstallationWorker(QThread):
             results["lock_password"] = setup_data["lock_password"]
 
             # === ШАГ 3: Установка драйверов и софта ===
-            self.progress_updated.emit("Встановлення компонентів...", 25)
+            self.progress_updated.emit(tr("worker.install_components"), 25)
+            self.step_completed.emit("install.step.drivers")
 
             installer = Installer()
             installer.set_progress_callback(self._on_installer_progress)
 
             if self.mode == "auto":
                 # Автоматическая установка
-                self.step_completed.emit("Автоматичне встановлення")
                 install_results = installer.install_all_auto()
 
                 results["drivers_installed"] = install_results["drivers_installed"]
@@ -95,15 +98,16 @@ class InstallationWorker(QThread):
                     results["errors"].extend(install_results["drivers_failed"])
                 if install_results["software_failed"]:
                     results["errors"].extend(install_results["software_failed"])
+                self.step_completed.emit("install.step.software")
 
             else:
                 # Ручная установка выбранных компонентов
-                self.step_completed.emit("Встановлення обраних компонентів")
+                self.step_completed.emit("install.step.software")
 
                 total = len(self.selected_items)
                 for i, item_name in enumerate(self.selected_items):
                     percent = int(25 + ((i + 1) / total * 60))
-                    self.progress_updated.emit(f"Встановлення {item_name}...", percent)
+                    self.progress_updated.emit(tr("worker.install_item", item=item_name), percent)
 
                     # Симуляция установки (в реальности - вызов installer)
                     import time
@@ -112,21 +116,21 @@ class InstallationWorker(QThread):
                     results["software_installed"].append(item_name)
 
             # === ШАГ 4: Применение настроек ПК ===
-            self.progress_updated.emit("Застосування налаштувань...", 90)
-            self.step_completed.emit("Застосування налаштувань")
+            self.progress_updated.emit(tr("worker.apply_settings"), 90)
+            self.step_completed.emit("install.step.settings")
 
             # В реальности здесь будет:
             # pc_setup.apply_settings()
 
             # === ШАГ 5: Отправка данных на сервер ===
-            self.progress_updated.emit("Реєстрація в системі...", 95)
-            self.step_completed.emit("Реєстрація")
+            self.progress_updated.emit(tr("worker.register"), 95)
+            self.step_completed.emit("install.step.register")
 
             # Здесь будет отправка на сервер
             # api_client.register(results)
 
             # === Готово ===
-            self.progress_updated.emit("Готово!", 100)
+            self.progress_updated.emit(tr("worker.done"), 100)
 
             self.client_data = results
             self.installation_finished.emit(results)
@@ -155,11 +159,14 @@ class InstallationWindow(QMainWindow):
     def __init__(self, mode: str, promo_code: str):
         super().__init__()
 
+        self._lm = get_language_manager()
         self.mode = mode
         self.promo_code = promo_code
         self.selected_items = []
 
         self.init_ui()
+        self._lm.languageChanged.connect(lambda _: self.retranslate_ui())
+        self.retranslate_ui()
 
         # Если автоматический режим - сразу запускаем
         if mode == "auto":
@@ -170,9 +177,8 @@ class InstallationWindow(QMainWindow):
         Инициализация интерфейса.
         """
         self.setWindowTitle(f"{APP_NAME} - Встановлення")
-        # Allow window to resize to avoid content clipping on small screens
-        self.setMinimumSize(680, 640)
-        self.resize(760, 800)
+        # Lock to fullscreen-like fixed size (no resize/maximize) to keep layout stable
+        lock_window_to_fullscreen(self)
 
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -181,23 +187,25 @@ class InstallationWindow(QMainWindow):
         main_layout.setContentsMargins(45, 45, 45, 45)
         main_layout.setSpacing(25)
 
+        # === TOP BAR (language toggle on the right) ===
+        top_bar = QHBoxLayout()
+        top_bar.addStretch()
+        self.lang_select = LanguageDropdown()
+        top_bar.addWidget(self.lang_select, alignment=Qt.AlignRight)
+        main_layout.addLayout(top_bar)
+
         # === ЗАГОЛОВОК ===
-        title = QLabel("Встановлення Windows")
-        title.setFont(QFont("Segoe UI", 26, QFont.Bold))
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("color: #212529;")
-        main_layout.addWidget(title)
+        self.title = QLabel()
+        self.title.setFont(QFont("Segoe UI", 26, QFont.Bold))
+        self.title.setAlignment(Qt.AlignCenter)
+        self.title.setStyleSheet("color: #212529;")
+        main_layout.addWidget(self.title)
 
-        if self.mode == "auto":
-            mode_text = "Автоматичний режим"
-        else:
-            mode_text = "Ручний режим"
-
-        mode_label = QLabel(mode_text)
-        mode_label.setFont(QFont("Segoe UI", 13))
-        mode_label.setAlignment(Qt.AlignCenter)
-        mode_label.setStyleSheet("color: #6c757d;")
-        main_layout.addWidget(mode_label)
+        self.mode_label = QLabel()
+        self.mode_label.setFont(QFont("Segoe UI", 13))
+        self.mode_label.setAlignment(Qt.AlignCenter)
+        self.mode_label.setStyleSheet("color: #6c757d;")
+        main_layout.addWidget(self.mode_label)
 
         # === ПРОГРЕСС ===
         progress_frame = QFrame()
@@ -206,7 +214,7 @@ class InstallationWindow(QMainWindow):
         progress_layout.setSpacing(12)
         progress_layout.setContentsMargins(12, 12, 12, 12)
 
-        self.status_label = QLabel("Підготовка...")
+        self.status_label = QLabel()
         self.status_label.setFont(QFont("Segoe UI", 13))
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setStyleSheet("color: #495057; font-weight: 500;")
@@ -251,29 +259,43 @@ class InstallationWindow(QMainWindow):
         # Ensure readable left padding and avoid overlap
         steps_layout.setContentsMargins(12, 12, 12, 12)
 
-        steps_title = QLabel("Етапи встановлення:")
-        steps_title.setFont(QFont("Segoe UI", 13, QFont.Bold))
-        steps_title.setObjectName("subtitle")
-        steps_layout.addWidget(steps_title)
+        self.steps_title = QLabel()
+        self.steps_title.setFont(QFont("Segoe UI", 13, QFont.Bold))
+        self.steps_title.setObjectName("subtitle")
+        steps_layout.addWidget(self.steps_title)
 
-        self.steps_labels = {}
-        steps = [
-            "Генерація HWID",
-            "Налаштування ПК",
-            "Встановлення драйверів",
-            "Встановлення програм",
-            "Застосування налаштувань",
-            "Реєстрація"
+        self.step_keys = [
+            "install.step.hwid",
+            "install.step.pc",
+            "install.step.drivers",
+            "install.step.software",
+            "install.step.settings",
+            "install.step.register",
         ]
 
-        for step in steps:
-            label = QLabel(f"◯ {step}")
-            label.setFont(QFont("Segoe UI", 12))
-            label.setStyleSheet("color: #6c757d; padding: 6px 2px;")
-            label.setWordWrap(True)
-            label.setContentsMargins(6, 2, 6, 2)
-            steps_layout.addWidget(label)
-            self.steps_labels[step] = label
+        # Robust step list (no Unicode bullets; uses styled dot + text)
+        self.step_widgets = {}  # key -> (row_frame, text_label)
+        for key in self.step_keys:
+            row = QFrame()
+            row.setProperty("role", "stepRow")
+            row.setProperty("state", "pending")  # pending|done
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(6, 4, 6, 4)
+            row_layout.setSpacing(10)
+
+            dot = QLabel()
+            dot.setProperty("role", "stepDot")
+            dot.setFixedSize(10, 10)
+            row_layout.addWidget(dot, alignment=Qt.AlignTop)
+
+            text = QLabel()
+            text.setProperty("role", "stepText")
+            text.setFont(QFont("Segoe UI", 12))
+            text.setWordWrap(True)
+            row_layout.addWidget(text)
+
+            steps_layout.addWidget(row)
+            self.step_widgets[key] = (row, text)
 
         main_layout.addWidget(steps_frame)
 
@@ -287,7 +309,7 @@ class InstallationWindow(QMainWindow):
         buttons_layout = QHBoxLayout()
         buttons_layout.setSpacing(15)
 
-        self.btn_cancel = QPushButton("Скасувати")
+        self.btn_cancel = QPushButton()
         self.btn_cancel.setFixedHeight(45)
         self.btn_cancel.setFont(QFont("Segoe UI", 11))
         self.btn_cancel.setProperty("variant", "muted")
@@ -295,7 +317,7 @@ class InstallationWindow(QMainWindow):
         buttons_layout.addWidget(self.btn_cancel)
 
         if self.mode == "manual":
-            self.btn_start = QPushButton("Почати встановлення")
+            self.btn_start = QPushButton()
             self.btn_start.setFixedHeight(45)
             self.btn_start.setFont(QFont("Segoe UI", 11))
             self.btn_start.setProperty("variant", "primary")
@@ -324,7 +346,7 @@ class InstallationWindow(QMainWindow):
         scroll_layout.setSpacing(15)
 
         # Группа драйверов
-        drivers_group = QGroupBox("Драйвери")
+        drivers_group = QGroupBox()
         drivers_group.setFont(QFont("Segoe UI", 12, QFont.Bold))
         drivers_group.setStyleSheet("""
             QGroupBox {
@@ -359,7 +381,7 @@ class InstallationWindow(QMainWindow):
         scroll_layout.addWidget(drivers_group)
 
         # Группа софта
-        software_group = QGroupBox("Програми")
+        software_group = QGroupBox()
         software_group.setFont(QFont("Segoe UI", 12, QFont.Bold))
         software_group.setStyleSheet("""
             QGroupBox {
@@ -399,6 +421,8 @@ class InstallationWindow(QMainWindow):
         # give group boxes a consistent objectName so styling applies
         drivers_group.setObjectName("driversGroup")
         software_group.setObjectName("softwareGroup")
+        self.drivers_group = drivers_group
+        self.software_group = software_group
 
     def start_installation(self):
         """
@@ -451,13 +475,18 @@ class InstallationWindow(QMainWindow):
         """
         Обработчик завершения шага.
         """
-        # Ищем похожий шаг в списке
-        for name, label in self.steps_labels.items():
-            if step_name.lower() in name.lower() or name.lower() in step_name.lower():
-                label.setText(f"✓ {name}")
-                label.setFont(QFont("Segoe UI", 12, QFont.Bold))
-                label.setStyleSheet("color: #27ae60; padding: 5px 0px;")
-                break
+        key = (step_name or "").strip()
+        if key in getattr(self, "step_widgets", {}):
+            self._mark_step_done(key)
+            return
+
+        # Backwards-compat fallback: try to match by localized text
+        step_name_l = key.lower()
+        for k in getattr(self, "step_widgets", {}).keys():
+            candidate = tr(k).lower()
+            if candidate and (candidate in step_name_l or step_name_l in candidate):
+                self._mark_step_done(k)
+                return
 
     def on_installation_finished(self, results: dict):
         """
@@ -471,12 +500,38 @@ class InstallationWindow(QMainWindow):
             errors = "\n".join(results.get("errors", ["Невідома помилка"]))
             QMessageBox.critical(
                 self,
-                "Помилка",
-                f"Під час встановлення виникли помилки:\n\n{errors}"
+                tr("err.title"),
+                tr("err.install_failed", errors=errors)
             )
 
         self.btn_cancel.setEnabled(True)
-        self.btn_cancel.setText("Закрити")
+        self.btn_cancel.setText(tr("common.close"))
+
+    def _mark_step_done(self, key: str):
+        row, _text = self.step_widgets[key]
+        row.setProperty("state", "done")
+        # Force style refresh for dynamic properties
+        row.style().unpolish(row)
+        row.style().polish(row)
+        row.update()
+
+    def retranslate_ui(self):
+        self.title.setText(tr("install.title"))
+        self.mode_label.setText(tr("install.mode.auto") if self.mode == "auto" else tr("install.mode.manual"))
+        if self.progress_bar.value() <= 0:
+            self.status_label.setText(tr("install.status.prep"))
+        self.steps_title.setText(tr("install.steps.title"))
+        for key, (row, text_label) in getattr(self, "step_widgets", {}).items():
+            text_label.setText(tr(key))
+
+        self.btn_cancel.setText(tr("install.btn.cancel"))
+        if hasattr(self, "btn_start"):
+            self.btn_start.setText(tr("install.btn.start"))
+
+        if hasattr(self, "drivers_group"):
+            self.drivers_group.setTitle(tr("install.manual.drivers_group"))
+        if hasattr(self, "software_group"):
+            self.software_group.setTitle(tr("install.manual.software_group"))
 
     def show_results(self, results: dict):
         """

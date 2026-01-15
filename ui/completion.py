@@ -16,6 +16,9 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from config import APP_NAME, TRIAL_DAYS
+from ui.i18n import get_language_manager, tr
+from ui.widgets.language_dropdown import LanguageDropdown
+from ui.window_utils import lock_window_to_fullscreen
 
 
 class CompletionWindow(QMainWindow):
@@ -28,16 +31,18 @@ class CompletionWindow(QMainWindow):
         super().__init__()
 
         self.results = results
+        self._lm = get_language_manager()
         self.init_ui()
+        self._lm.languageChanged.connect(lambda _: self.retranslate_ui())
+        self.retranslate_ui()
 
     def init_ui(self):
         """
         Инициализация интерфейса.
         """
         self.setWindowTitle(f"{APP_NAME} - Встановлення завершено")
-        # Allow resizing for better readability on different screens
-        self.setMinimumSize(520, 520)
-        self.resize(620, 620)
+        # Lock to fullscreen-like fixed size (no resize/maximize) to keep layout stable
+        lock_window_to_fullscreen(self)
 
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -46,33 +51,40 @@ class CompletionWindow(QMainWindow):
         main_layout.setContentsMargins(30, 30, 30, 30)
         main_layout.setSpacing(20)
 
+        # === TOP BAR (language toggle on the right) ===
+        top_bar = QHBoxLayout()
+        top_bar.addStretch()
+        self.lang_select = LanguageDropdown()
+        top_bar.addWidget(self.lang_select, alignment=Qt.AlignRight)
+        main_layout.addLayout(top_bar)
+
         # === ЗАГОЛОВОК ===
         success_icon = QLabel("✅")
         success_icon.setFont(QFont("Segoe UI", 40))
         success_icon.setAlignment(Qt.AlignCenter)
         main_layout.addWidget(success_icon)
 
-        title = QLabel("Встановлення завершено!")
-        title.setFont(QFont("Segoe UI", 20, QFont.Bold))
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("color: #16a34a;")
-        title.setObjectName("title")
-        main_layout.addWidget(title)
+        self.title = QLabel()
+        self.title.setFont(QFont("Segoe UI", 20, QFont.Bold))
+        self.title.setAlignment(Qt.AlignCenter)
+        self.title.setStyleSheet("color: #16a34a;")
+        self.title.setObjectName("title")
+        main_layout.addWidget(self.title)
 
         # === ИНФОРМАЦИЯ О СИСТЕМЕ ===
         info_frame = QFrame()
         info_frame.setProperty("role", "card")
         info_layout = QVBoxLayout(info_frame)
 
-        info_title = QLabel("Дані вашої системи:")
-        info_title.setFont(QFont("Segoe UI", 12, QFont.Bold))
-        info_layout.addWidget(info_title)
+        self.info_title = QLabel()
+        self.info_title.setFont(QFont("Segoe UI", 12, QFont.Bold))
+        info_layout.addWidget(self.info_title)
 
         # ID системы
         hwid_layout = QHBoxLayout()
-        hwid_label = QLabel("ID системи:")
-        hwid_label.setProperty("class", "small")
-        hwid_layout.addWidget(hwid_label)
+        self.hwid_label = QLabel()
+        self.hwid_label.setProperty("class", "small")
+        hwid_layout.addWidget(self.hwid_label)
 
         hwid_value = QLabel(self.results.get("hwid", "N/A"))
         hwid_value.setFont(QFont("Consolas", 11, QFont.Bold))
@@ -85,9 +97,9 @@ class CompletionWindow(QMainWindow):
 
         # Имя ПК
         pc_layout = QHBoxLayout()
-        pc_label = QLabel("Ім'я ПК:")
-        pc_label.setProperty("class", "small")
-        pc_layout.addWidget(pc_label)
+        self.pc_label = QLabel()
+        self.pc_label.setProperty("class", "small")
+        pc_layout.addWidget(self.pc_label)
 
         pc_value = QLabel(self.results.get("pc_name", "N/A"))
         pc_value.setFont(QFont("Consolas", 11, QFont.Bold))
@@ -117,21 +129,18 @@ class CompletionWindow(QMainWindow):
         trial_icon.setFont(QFont("Segoe UI", 18))
         trial_icon_text.addWidget(trial_icon)
 
-        trial_text = QLabel(f"Пробний період: {TRIAL_DAYS} днів")
-        trial_text.setFont(QFont("Segoe UI", 13, QFont.Bold))
-        trial_text.setStyleSheet("color: #856404;")
-        trial_icon_text.addWidget(trial_text)
+        self.trial_text = QLabel()
+        self.trial_text.setFont(QFont("Segoe UI", 13, QFont.Bold))
+        self.trial_text.setStyleSheet("color: #856404;")
+        trial_icon_text.addWidget(self.trial_text)
         trial_icon_text.addStretch()
 
         trial_layout.addLayout(trial_icon_text)
 
-        trial_info = QLabel(
-            "Після закінчення пробного періоду необхідно активувати систему.\n"
-            "Зв'яжіться з технічною підтримкою для отримання ключа активації."
-        )
-        trial_info.setStyleSheet("color: #856404; font-size: 12px;")
-        trial_info.setWordWrap(True)
-        trial_layout.addWidget(trial_info)
+        self.trial_info = QLabel()
+        self.trial_info.setStyleSheet("color: #856404; font-size: 12px;")
+        self.trial_info.setWordWrap(True)
+        trial_layout.addWidget(self.trial_info)
 
         main_layout.addWidget(trial_frame)
 
@@ -153,12 +162,14 @@ class CompletionWindow(QMainWindow):
             promo_icon.setFont(QFont("Segoe UI", 16))
             promo_layout.addWidget(promo_icon)
 
-            promo_text = QLabel(f"Промокод {promo} застосовано! Знижка 10%")
-            promo_text.setStyleSheet("color: #155724; font-weight: bold;")
-            promo_layout.addWidget(promo_text)
+            self.promo_text = QLabel()
+            self.promo_text.setStyleSheet("color: #155724; font-weight: bold;")
+            promo_layout.addWidget(self.promo_text)
             promo_layout.addStretch()
 
             main_layout.addWidget(promo_frame)
+        else:
+            self.promo_text = None
 
         # === УСТАНОВЛЕННЫЕ КОМПОНЕНТЫ ===
         installed_frame = QFrame()
@@ -172,43 +183,47 @@ class CompletionWindow(QMainWindow):
         """)
         installed_layout = QVBoxLayout(installed_frame)
 
-        installed_title = QLabel("Встановлено:")
-        installed_title.setFont(QFont("Segoe UI", 10, QFont.Bold))
-        installed_layout.addWidget(installed_title)
+        self.installed_title = QLabel()
+        self.installed_title.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        installed_layout.addWidget(self.installed_title)
 
         # Драйверы
         drivers = self.results.get("drivers_installed", [])
         if drivers:
-            drivers_text = ", ".join(drivers)
-            drivers_label = QLabel(f"🔧 Драйвери: {drivers_text}")
-            drivers_label.setStyleSheet("color: #495057; font-size: 11px;")
-            drivers_label.setWordWrap(True)
-            installed_layout.addWidget(drivers_label)
+            self.drivers_label = QLabel()
+            self.drivers_label.setStyleSheet("color: #495057; font-size: 11px;")
+            self.drivers_label.setWordWrap(True)
+            installed_layout.addWidget(self.drivers_label)
+        else:
+            self.drivers_label = None
 
         # Софт
         software = self.results.get("software_installed", [])
         if software:
-            software_text = ", ".join(software)
-            software_label = QLabel(f"📦 Програми: {software_text}")
-            software_label.setStyleSheet("color: #495057; font-size: 11px;")
-            software_label.setWordWrap(True)
-            installed_layout.addWidget(software_label)
+            self.software_label = QLabel()
+            self.software_label.setStyleSheet("color: #495057; font-size: 11px;")
+            self.software_label.setWordWrap(True)
+            installed_layout.addWidget(self.software_label)
+        else:
+            self.software_label = None
 
         if not drivers and not software:
-            no_items = QLabel("Компоненти не встановлювались")
-            no_items.setStyleSheet("color: #6c757d; font-style: italic;")
-            installed_layout.addWidget(no_items)
+            self.no_items = QLabel()
+            self.no_items.setStyleSheet("color: #6c757d; font-style: italic;")
+            installed_layout.addWidget(self.no_items)
+        else:
+            self.no_items = None
 
         main_layout.addWidget(installed_frame)
 
         main_layout.addStretch()
 
         # === КНОПКА ЗАКРЫТИЯ ===
-        btn_finish = QPushButton("Завершити")
-        btn_finish.setFixedHeight(45)
-        btn_finish.setFont(QFont("Segoe UI", 11, QFont.Bold))
-        btn_finish.setCursor(Qt.PointingHandCursor)
-        btn_finish.setStyleSheet("""
+        self.btn_finish = QPushButton()
+        self.btn_finish.setFixedHeight(45)
+        self.btn_finish.setFont(QFont("Segoe UI", 11, QFont.Bold))
+        self.btn_finish.setCursor(Qt.PointingHandCursor)
+        self.btn_finish.setStyleSheet("""
             QPushButton {
                 background-color: #27ae60;
                 color: white;
@@ -219,8 +234,35 @@ class CompletionWindow(QMainWindow):
                 background-color: #2ecc71;
             }
         """)
-        btn_finish.clicked.connect(self.on_finish)
-        main_layout.addWidget(btn_finish)
+        self.btn_finish.clicked.connect(self.on_finish)
+        main_layout.addWidget(self.btn_finish)
+
+    def retranslate_ui(self):
+        self.title.setText(tr("done.title"))
+        self.info_title.setText(tr("done.system_data"))
+        self.hwid_label.setText(tr("done.hwid"))
+        self.pc_label.setText(tr("done.pc_name"))
+        self.trial_text.setText(tr("done.trial.title", days=TRIAL_DAYS))
+        self.trial_info.setText(tr("done.trial.body"))
+
+        promo = self.results.get("promo_code")
+        if promo and self.promo_text is not None:
+            self.promo_text.setText(tr("done.promo.applied", promo=promo))
+
+        self.installed_title.setText(tr("done.installed.title"))
+
+        drivers = self.results.get("drivers_installed", [])
+        if self.drivers_label is not None and drivers:
+            self.drivers_label.setText(tr("done.installed.drivers", items=", ".join(drivers)))
+
+        software = self.results.get("software_installed", [])
+        if self.software_label is not None and software:
+            self.software_label.setText(tr("done.installed.software", items=", ".join(software)))
+
+        if self.no_items is not None:
+            self.no_items.setText(tr("done.installed.none"))
+
+        self.btn_finish.setText(tr("done.btn.finish"))
 
     def on_finish(self):
         """
@@ -229,9 +271,8 @@ class CompletionWindow(QMainWindow):
         # Показываем напоминание о перезагрузке
         reply = QMessageBox.information(
             self,
-            "Перезавантаження",
-            "Для застосування всіх змін рекомендується перезавантажити комп'ютер.\n\n"
-            "Перезавантажити зараз?",
+            tr("done.reboot.title"),
+            tr("done.reboot.body"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )

@@ -15,11 +15,23 @@ class DriverInfo:
     Информация о драйвере.
     """
 
-    def __init__(self, name: str, category: str, installer_path: str, silent_args: str = "/silent"):
+    def __init__(
+        self,
+        name: str,
+        category: str,
+        installer_path: str,
+        silent_args: str = "/silent",
+        download_url: str = "",
+        sha256: str = "",
+        installer_type: str = "exe",
+    ):
         self.name = name
         self.category = category  # video, audio, network, chipset
         self.installer_path = installer_path
         self.silent_args = silent_args
+        self.download_url = download_url
+        self.sha256 = sha256
+        self.installer_type = installer_type
         self.installed = False
 
 
@@ -28,11 +40,23 @@ class SoftwareInfo:
     Информация о софте.
     """
 
-    def __init__(self, name: str, category: str, installer_path: str, silent_args: str = "/S"):
+    def __init__(
+        self,
+        name: str,
+        category: str,
+        installer_path: str,
+        silent_args: str = "/S",
+        download_url: str = "",
+        sha256: str = "",
+        installer_type: str = "exe",
+    ):
         self.name = name
         self.category = category  # browser, office, utils, media
         self.installer_path = installer_path
         self.silent_args = silent_args
+        self.download_url = download_url
+        self.sha256 = sha256
+        self.installer_type = installer_type
         self.installed = False
 
 
@@ -193,25 +217,173 @@ class Installer:
         Сканирует доступные драйверы и софт.
         """
         # Определяем какие драйверы доступны
+        # Optional: catalogs can provide download URLs; otherwise local installers are used.
+        try:
+            import sys
+            sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            from config import DRIVER_CATALOG, SOFTWARE_CATALOG
+        except Exception:
+            DRIVER_CATALOG, SOFTWARE_CATALOG = {}, {}
+
+        def d(name: str):
+            return (DRIVER_CATALOG.get(name) or {})
+
+        def s(name: str):
+            return (SOFTWARE_CATALOG.get(name) or {})
+
         self.available_drivers = [
-            DriverInfo("NVIDIA Graphics", "video", os.path.join(self.drivers_path, "video", "nvidia_setup.exe")),
-            DriverInfo("AMD Radeon", "video", os.path.join(self.drivers_path, "video", "amd_setup.exe")),
-            DriverInfo("Intel Graphics", "video", os.path.join(self.drivers_path, "video", "intel_setup.exe")),
-            DriverInfo("Realtek Audio", "audio", os.path.join(self.drivers_path, "audio", "realtek_setup.exe")),
-            DriverInfo("Realtek Network", "network", os.path.join(self.drivers_path, "network", "realtek_lan.exe")),
-            DriverInfo("Intel Network", "network", os.path.join(self.drivers_path, "network", "intel_lan.exe")),
+            DriverInfo(
+                "NVIDIA Graphics",
+                "video",
+                os.path.join(self.drivers_path, "video", "nvidia_setup.exe"),
+                download_url=d("NVIDIA Graphics").get("url", ""),
+                sha256=d("NVIDIA Graphics").get("sha256", ""),
+                silent_args=d("NVIDIA Graphics").get("silent", "/silent"),
+                installer_type=d("NVIDIA Graphics").get("type", "exe"),
+            ),
+            DriverInfo(
+                "AMD Radeon",
+                "video",
+                os.path.join(self.drivers_path, "video", "amd_setup.exe"),
+                download_url=d("AMD Radeon").get("url", ""),
+                sha256=d("AMD Radeon").get("sha256", ""),
+                silent_args=d("AMD Radeon").get("silent", "/silent"),
+                installer_type=d("AMD Radeon").get("type", "exe"),
+            ),
+            DriverInfo(
+                "Intel Graphics",
+                "video",
+                os.path.join(self.drivers_path, "video", "intel_setup.exe"),
+                download_url=d("Intel Graphics").get("url", ""),
+                sha256=d("Intel Graphics").get("sha256", ""),
+                silent_args=d("Intel Graphics").get("silent", "/silent"),
+                installer_type=d("Intel Graphics").get("type", "exe"),
+            ),
+            DriverInfo(
+                "Realtek Audio",
+                "audio",
+                os.path.join(self.drivers_path, "audio", "realtek_setup.exe"),
+                download_url=d("Realtek Audio").get("url", ""),
+                sha256=d("Realtek Audio").get("sha256", ""),
+                silent_args=d("Realtek Audio").get("silent", "/silent"),
+                installer_type=d("Realtek Audio").get("type", "exe"),
+            ),
+            DriverInfo(
+                "Realtek Network",
+                "network",
+                os.path.join(self.drivers_path, "network", "realtek_lan.exe"),
+                download_url=d("Realtek Network").get("url", ""),
+                sha256=d("Realtek Network").get("sha256", ""),
+                silent_args=d("Realtek Network").get("silent", "/silent"),
+                installer_type=d("Realtek Network").get("type", "exe"),
+            ),
+            DriverInfo(
+                "Intel Network",
+                "network",
+                os.path.join(self.drivers_path, "network", "intel_lan.exe"),
+                download_url=d("Intel Network").get("url", ""),
+                sha256=d("Intel Network").get("sha256", ""),
+                silent_args=d("Intel Network").get("silent", "/silent"),
+                installer_type=d("Intel Network").get("type", "exe"),
+            ),
         ]
 
         # Определяем доступный софт
         self.available_software = [
-            SoftwareInfo("Google Chrome", "browser", os.path.join(self.software_path, "browsers", "chrome_setup.exe")),
-            SoftwareInfo("Mozilla Firefox", "browser", os.path.join(self.software_path, "browsers", "firefox_setup.exe")),
-            SoftwareInfo("Microsoft Office", "office", os.path.join(self.software_path, "office", "office_setup.exe")),
-            SoftwareInfo("7-Zip", "utils", os.path.join(self.software_path, "utils", "7zip_setup.exe")),
-            SoftwareInfo("WinRAR", "utils", os.path.join(self.software_path, "utils", "winrar_setup.exe")),
-            SoftwareInfo("Telegram", "messenger", os.path.join(self.software_path, "messengers", "telegram_setup.exe")),
-            SoftwareInfo("VLC Player", "media", os.path.join(self.software_path, "media", "vlc_setup.exe")),
+            SoftwareInfo(
+                "Google Chrome",
+                "browser",
+                os.path.join(self.software_path, "browsers", "chrome_setup.exe"),
+                download_url=s("Google Chrome").get("url", ""),
+                sha256=s("Google Chrome").get("sha256", ""),
+                silent_args=s("Google Chrome").get("silent", "/S"),
+                installer_type=s("Google Chrome").get("type", "exe"),
+            ),
+            SoftwareInfo(
+                "Mozilla Firefox",
+                "browser",
+                os.path.join(self.software_path, "browsers", "firefox_setup.exe"),
+                download_url=s("Mozilla Firefox").get("url", ""),
+                sha256=s("Mozilla Firefox").get("sha256", ""),
+                silent_args=s("Mozilla Firefox").get("silent", "/S"),
+                installer_type=s("Mozilla Firefox").get("type", "exe"),
+            ),
+            SoftwareInfo(
+                "Microsoft Office",
+                "office",
+                os.path.join(self.software_path, "office", "office_setup.exe"),
+                download_url=s("Microsoft Office").get("url", ""),
+                sha256=s("Microsoft Office").get("sha256", ""),
+                silent_args=s("Microsoft Office").get("silent", "/quiet"),
+                installer_type=s("Microsoft Office").get("type", "exe"),
+            ),
+            SoftwareInfo(
+                "7-Zip",
+                "utils",
+                os.path.join(self.software_path, "utils", "7zip_setup.exe"),
+                download_url=s("7-Zip").get("url", ""),
+                sha256=s("7-Zip").get("sha256", ""),
+                silent_args=s("7-Zip").get("silent", "/S"),
+                installer_type=s("7-Zip").get("type", "exe"),
+            ),
+            SoftwareInfo(
+                "WinRAR",
+                "utils",
+                os.path.join(self.software_path, "utils", "winrar_setup.exe"),
+                download_url=s("WinRAR").get("url", ""),
+                sha256=s("WinRAR").get("sha256", ""),
+                silent_args=s("WinRAR").get("silent", "/S"),
+                installer_type=s("WinRAR").get("type", "exe"),
+            ),
+            SoftwareInfo(
+                "Telegram",
+                "messenger",
+                os.path.join(self.software_path, "messengers", "telegram_setup.exe"),
+                download_url=s("Telegram").get("url", ""),
+                sha256=s("Telegram").get("sha256", ""),
+                silent_args=s("Telegram").get("silent", "/S"),
+                installer_type=s("Telegram").get("type", "exe"),
+            ),
+            SoftwareInfo(
+                "VLC Player",
+                "media",
+                os.path.join(self.software_path, "media", "vlc_setup.exe"),
+                download_url=s("VLC Player").get("url", ""),
+                sha256=s("VLC Player").get("sha256", ""),
+                silent_args=s("VLC Player").get("silent", "/S"),
+                installer_type=s("VLC Player").get("type", "exe"),
+            ),
         ]
+
+    def _ensure_installer_file(self, name: str, installer_path: str, url: str, sha256: str) -> str:
+        """
+        Ensures installer exists locally; downloads into cache if needed.
+        """
+        if os.path.exists(installer_path):
+            return installer_path
+        if not url:
+            return installer_path
+
+        try:
+            from config import DATA_DIR
+            from core.downloader import download_file
+        except Exception:
+            return installer_path
+
+        cache_dir = os.path.join(DATA_DIR, "packages")
+        os.makedirs(cache_dir, exist_ok=True)
+        fname = os.path.basename(installer_path) or (name.replace(" ", "_") + ".exe")
+        out = os.path.join(cache_dir, fname)
+
+        self._update_progress(f"Завантаження {name}...", 0)
+        def _cb(downloaded: int, total: int):
+            if total > 0:
+                pct = int((downloaded / total) * 100)
+            else:
+                pct = 0
+            self._update_progress(f"Завантаження {name}... ({pct}%)", min(20, max(0, pct // 5)))
+
+        return download_file(url, out, expected_sha256=sha256, progress_cb=_cb)
 
     def detect_hardware(self) -> Dict:
         """
@@ -284,7 +456,10 @@ class Installer:
         Returns:
             True если успешно
         """
-        if not os.path.exists(driver.installer_path):
+        path = driver.installer_path
+        if not os.path.exists(path):
+            path = self._ensure_installer_file(driver.name, driver.installer_path, driver.download_url, driver.sha256)
+        if not os.path.exists(path):
             print(f"[WARNING] Файл не найден: {driver.installer_path}")
             return False
 
@@ -292,7 +467,7 @@ class Installer:
             self._update_progress(f"Встановлення {driver.name}...", 0)
 
             # Запускаем установщик в тихом режиме
-            command = f'"{driver.installer_path}" {driver.silent_args}'
+            command = f'"{path}" {driver.silent_args}'
             result = subprocess.run(
                 command,
                 shell=True,
@@ -325,7 +500,10 @@ class Installer:
         Returns:
             True если успешно
         """
-        if not os.path.exists(software.installer_path):
+        path = software.installer_path
+        if not os.path.exists(path):
+            path = self._ensure_installer_file(software.name, software.installer_path, software.download_url, software.sha256)
+        if not os.path.exists(path):
             print(f"[WARNING] Файл не найден: {software.installer_path}")
             return False
 
@@ -333,7 +511,7 @@ class Installer:
             self._update_progress(f"Встановлення {software.name}...", 0)
 
             # Запускаем установщик в тихом режиме
-            command = f'"{software.installer_path}" {software.silent_args}'
+            command = f'"{path}" {software.silent_args}'
             result = subprocess.run(
                 command,
                 shell=True,

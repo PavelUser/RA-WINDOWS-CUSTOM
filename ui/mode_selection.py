@@ -1,22 +1,28 @@
 # -*- coding: utf-8 -*-
 """
 Екран вибору режиму встановлення.
-Клієнт обирає: Автоматично або Вручну.
-Таймер 100 секунд - якщо вийшов, автоматичне встановлення.
+Крок 0: вибір способу. Основна дія — "Оптимальний вибір Windows" (скан заліза),
+альтернатива — "Ручне встановлення".
 """
 
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QLineEdit, QFrame, QMessageBox, QGraphicsDropShadowEffect
 )
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QPropertyAnimation, QEasingCurve
-from PyQt5.QtGui import QFont, QPalette, QColor
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
+from PyQt5.QtGui import QFont, QColor
 
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config import COUNTDOWN_SECONDS, APP_NAME, APP_VERSION
+from config import APP_NAME, APP_VERSION
+from ui.i18n import get_language_manager, tr
+from ui.widgets.language_dropdown import LanguageDropdown
+from ui.window_utils import lock_window_to_fullscreen
+from ui.widgets.dots_loader import DotsLoader
+from ui.widgets.ambient_background import AmbientBackground
+from ui.windows_online_install import WindowsOnlineInstallWindow
 
 
 class ModeSelectionWindow(QMainWindow):
@@ -30,117 +36,114 @@ class ModeSelectionWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.countdown = COUNTDOWN_SECONDS
+        self._lm = get_language_manager()
         self.init_ui()
-        self.start_countdown()
+        self._lm.languageChanged.connect(lambda _: self.retranslate_ui())
+        self.retranslate_ui()
 
     def init_ui(self):
         """Ініціалізація інтерфейсу."""
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
-        # Allow resizing to support various screen sizes and avoid clipping
-        self.setMinimumSize(700, 600)
-        self.resize(760, 680)
-        self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
+        # Lock to fullscreen-like fixed size (no resize/maximize) to keep layout stable
+        lock_window_to_fullscreen(self)
         
         # Основний стиль вікна
         # Use global stylesheet from ui.style (applied in main)
         self.setObjectName("modeWindow")
 
-        central_widget = QWidget()
+        # Ambient background + content overlay
+        central_widget = AmbientBackground()
         self.setCentralWidget(central_widget)
         
-        main_layout = QVBoxLayout(central_widget)
-        main_layout.setContentsMargins(50, 50, 50, 50)
-        main_layout.setSpacing(30)
+        content = QFrame()
+        content.setObjectName("contentRoot")
+        content.setProperty("role", "glass")
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(30, 30, 30, 30)
+        content_layout.setSpacing(22)
+
+        # center content with side margins
+        root = QHBoxLayout(central_widget)
+        root.setContentsMargins(40, 40, 40, 40)
+        root.addStretch(1)
+        root.addWidget(content, 2)
+        root.addStretch(1)
+
+        main_layout = content_layout
+
+        # ensure blobs never appear under the glass card
+        central_widget.set_exclude_widget(content, padding=34)
+
+        # === TOP BAR (language toggle on the right) ===
+        top_bar = QHBoxLayout()
+        top_bar.addStretch()
+        self.lang_select = LanguageDropdown()
+        top_bar.addWidget(self.lang_select, alignment=Qt.AlignRight)
+        main_layout.addLayout(top_bar)
 
         # === ЗАГОЛОВОК ===
-        title_label = QLabel(f"{APP_NAME}")
-        title_label.setObjectName("title")
-        title_label.setAlignment(Qt.AlignCenter)
-        title_label.setFont(QFont("Segoe UI", 34, QFont.Bold))
-        title_label.setStyleSheet("color: #1a1a1a; letter-spacing: 1px; margin-bottom: -4px;")
-        main_layout.addWidget(title_label)
+        self.title_label = QLabel()
+        self.title_label.setObjectName("title")
+        self.title_label.setAlignment(Qt.AlignCenter)
+        self.title_label.setFont(QFont("Segoe UI", 34, QFont.Bold))
+        main_layout.addWidget(self.title_label)
 
-        subtitle_label = QLabel("Оберіть режим встановлення")
-        subtitle_label.setObjectName("subtitle")
-        subtitle_label.setAlignment(Qt.AlignCenter)
-        subtitle_label.setFont(QFont("Segoe UI", 14))
-        subtitle_label.setStyleSheet("color: #6c757d; margin-top: -6px;")
-        main_layout.addWidget(subtitle_label)
+        self.subtitle_label = QLabel()
+        self.subtitle_label.setObjectName("subtitle")
+        self.subtitle_label.setAlignment(Qt.AlignCenter)
+        self.subtitle_label.setFont(QFont("Segoe UI", 14))
+        main_layout.addWidget(self.subtitle_label)
+
+        self.dots = DotsLoader(dot_color="#94a3b8")
+        main_layout.addWidget(self.dots, alignment=Qt.AlignCenter)
 
         main_layout.addSpacing(20)
 
         # === КНОПКИ ===
-        # Автоматично
-        self.btn_auto = QPushButton("АВТОМАТИЧНО")
-        self.btn_auto.setFixedHeight(85)
-        self.btn_auto.setFont(QFont("Segoe UI", 16, QFont.Bold))
-        self.btn_auto.setCursor(Qt.PointingHandCursor)
-        self.btn_auto.setProperty("variant", "primary")
-        self.btn_auto.clicked.connect(self.on_auto_clicked)
-        self.add_shadow(self.btn_auto)
-        main_layout.addWidget(self.btn_auto)
+        # Optimal (auto detect)
+        self.btn_optimal = QPushButton()
+        self.btn_optimal.setFixedHeight(92)
+        self.btn_optimal.setFont(QFont("Segoe UI", 16, QFont.Bold))
+        self.btn_optimal.setCursor(Qt.PointingHandCursor)
+        self.btn_optimal.setProperty("variant", "primary")
+        self.btn_optimal.clicked.connect(self.on_optimal_clicked)
+        self.add_shadow(self.btn_optimal)
+        main_layout.addWidget(self.btn_optimal)
 
-        auto_hint = QLabel("рекомендовано для швидкого встановлення")
-        auto_hint.setAlignment(Qt.AlignCenter)
-        auto_hint.setFont(QFont("Segoe UI", 11))
-        auto_hint.setStyleSheet("color: #6c757d; margin-top: -18px;")
-        main_layout.addWidget(auto_hint)
+        self.optimal_hint = QLabel()
+        self.optimal_hint.setAlignment(Qt.AlignCenter)
+        self.optimal_hint.setFont(QFont("Segoe UI", 11))
+        self.optimal_hint.setObjectName("subtitle")
+        main_layout.addWidget(self.optimal_hint)
 
-        main_layout.addSpacing(10)
+        main_layout.addSpacing(12)
 
-        # Вручну
-        self.btn_manual = QPushButton("ВРУЧНУ")
-        self.btn_manual.setFixedHeight(70)
-        self.btn_manual.setFont(QFont("Segoe UI", 15))
+        # Manual
+        self.btn_manual = QPushButton()
+        self.btn_manual.setFixedHeight(64)
+        self.btn_manual.setFont(QFont("Segoe UI", 14))
         self.btn_manual.setCursor(Qt.PointingHandCursor)
         self.btn_manual.setProperty("variant", "secondary")
         self.btn_manual.clicked.connect(self.on_manual_clicked)
-        self.add_shadow(self.btn_manual, blur=15)
+        self.add_shadow(self.btn_manual, blur=14)
         main_layout.addWidget(self.btn_manual)
 
-        # accessibility: make buttons keyboard-focusable
-        self.btn_auto.setFocusPolicy(Qt.StrongFocus)
+        self.manual_hint = QLabel()
+        self.manual_hint.setAlignment(Qt.AlignCenter)
+        self.manual_hint.setFont(QFont("Segoe UI", 11))
+        self.manual_hint.setObjectName("subtitle")
+        main_layout.addWidget(self.manual_hint)
+
+        self.btn_optimal.setFocusPolicy(Qt.StrongFocus)
         self.btn_manual.setFocusPolicy(Qt.StrongFocus)
 
-        main_layout.addSpacing(15)
-
-        # === ТАЙМЕР ===
-        timer_frame = QFrame()
-        timer_frame.setProperty("role", "timer")
-        timer_layout = QHBoxLayout(timer_frame)
-        timer_layout.setContentsMargins(18, 12, 18, 12)
-
-        timer_icon = QLabel("⏱")
-        timer_icon.setFont(QFont("Segoe UI", 24))
-        timer_layout.addWidget(timer_icon)
-
-        timer_text = QLabel("Автоматичний старт через")
-        timer_text.setFont(QFont("Segoe UI", 13))
-        timer_text.setStyleSheet("color: #92400e;")
-        timer_layout.addWidget(timer_text)
-
-        self.timer_label = QLabel(str(self.countdown))
-        self.timer_label.setFont(QFont("Segoe UI", 26, QFont.Bold))
-        self.timer_label.setStyleSheet("color: #d97706;")
-        timer_layout.addWidget(self.timer_label)
-
-        timer_sec = QLabel("сек")
-        timer_sec.setFont(QFont("Segoe UI", 13))
-        timer_sec.setStyleSheet("color: #92400e;")
-        timer_layout.addWidget(timer_sec)
-
-        timer_layout.addStretch()
-        main_layout.addWidget(timer_frame)
-
         # === ПРОМОКОД ===
-        promo_label = QLabel("Промокод (необов'язково)")
-        promo_label.setFont(QFont("Segoe UI", 12))
-        promo_label.setStyleSheet("color: #6c757d; margin-bottom: -10px;")
-        main_layout.addWidget(promo_label)
+        self.promo_label = QLabel()
+        self.promo_label.setFont(QFont("Segoe UI", 12))
+        self.promo_label.setObjectName("subtitle")
+        main_layout.addWidget(self.promo_label)
 
         self.promo_input = QLineEdit()
-        self.promo_input.setPlaceholderText("Введіть промокод...")
         self.promo_input.setFixedHeight(52)
         self.promo_input.setFont(QFont("Segoe UI", 13))
         self.promo_input.setObjectName("promoInput")
@@ -149,11 +152,22 @@ class ModeSelectionWindow(QMainWindow):
         main_layout.addStretch()
 
         # === ВЕРСІЯ ===
-        version_label = QLabel(f"версія {APP_VERSION}")
-        version_label.setAlignment(Qt.AlignCenter)
-        version_label.setFont(QFont("Segoe UI", 11))
-        version_label.setStyleSheet("color: #9ca3af;")
-        main_layout.addWidget(version_label)
+        self.version_label = QLabel()
+        self.version_label.setAlignment(Qt.AlignCenter)
+        self.version_label.setFont(QFont("Segoe UI", 11))
+        self.version_label.setStyleSheet("color: #9ca3af;")
+        main_layout.addWidget(self.version_label)
+
+    def retranslate_ui(self):
+        self.title_label.setText(tr("mode.title"))
+        self.subtitle_label.setText(tr("mode.subtitle"))
+        self.btn_optimal.setText(tr("mode.optimal"))
+        self.optimal_hint.setText(tr("mode.optimal_hint"))
+        self.btn_manual.setText(tr("mode.manual"))
+        self.manual_hint.setText(tr("mode.manual_hint"))
+        self.promo_label.setText(tr("mode.promo.label"))
+        self.promo_input.setPlaceholderText(tr("mode.promo.placeholder"))
+        self.version_label.setText(tr("mode.version", version=APP_VERSION))
 
     def add_shadow(self, widget, blur=20):
         """Додає тінь до віджета."""
@@ -164,47 +178,26 @@ class ModeSelectionWindow(QMainWindow):
         shadow.setColor(QColor(0, 0, 0, 30))
         widget.setGraphicsEffect(shadow)
 
-    def start_countdown(self):
-        """Запускає таймер зворотного відліку."""
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.update_countdown)
-        self.timer.start(1000)
-
-    def update_countdown(self):
-        """Оновлює лічильник кожну секунду."""
-        self.countdown -= 1
-        self.timer_label.setText(str(self.countdown))
-
-        if self.countdown <= 10:
-            self.timer_label.setStyleSheet("color: #dc2626; font-weight: bold; font-size: 26pt;")
-
-        if self.countdown <= 0:
-            self.timer.stop()
-            self.on_auto_clicked()
-
-    def on_auto_clicked(self):
-        """Обробник натискання кнопки "Автоматично"."""
-        self.timer.stop()
+    def on_optimal_clicked(self):
         promo_code = self.promo_input.text().strip().upper()
-
-        print(f"[INFO] Обрано режим: АВТОМАТИЧНО")
-        if promo_code:
-            print(f"[INFO] Промокод: {promo_code}")
-
-        self.start_installation("auto", promo_code)
+        # Automatic = online install window (no USB)
+        self.hide()
+        w = WindowsOnlineInstallWindow(promo_code=promo_code)
+        w.show()
+        self.close()
 
     def on_manual_clicked(self):
         """Обробник натискання кнопки "Вручну"."""
-        self.timer.stop()
         promo_code = self.promo_input.text().strip().upper()
 
         print(f"[INFO] Обрано режим: ВРУЧНУ")
         if promo_code:
             print(f"[INFO] Промокод: {promo_code}")
 
+        # Manual = USB flow
         self.start_installation("manual", promo_code)
 
-    def start_installation(self, mode, promo_code):
+    def start_installation(self, mode, promo_code, preset=None):
         """
         Запускає процес встановлення.
 
@@ -212,11 +205,11 @@ class ModeSelectionWindow(QMainWindow):
             mode: 'auto' або 'manual'
             promo_code: промокод якщо є
         """
-        from ui.installation import InstallationWindow
+        from ui.windows_step1 import WindowsStep1Window
 
         self.hide()
-        self.installation_window = InstallationWindow(mode, promo_code)
-        self.installation_window.show()
+        self.step1_window = WindowsStep1Window(mode, promo_code, preset=preset)
+        self.step1_window.show()
         self.close()
 
 
